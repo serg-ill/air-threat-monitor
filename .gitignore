@@ -14,3 +14,5 @@ secrets.yaml
 configuration.yaml
 .storage/
 backups/
+node_modules/
+test-results/

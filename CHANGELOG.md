@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.0.0
+
+- Add an optional **Live radar** appearance (`radar_style: phosphor`) with
+  a centered radar, full-width level banner, pause control and nearest targets.
+  Classic remains the default; existing layouts and settings are preserved.
+- Add a transform-only sweep and synchronized target highlights. Pause motion
+  offscreen, in hidden tabs, for reduced motion and for delayed/cached data.
+- Show trails only for observed position changes at fixed locations. Dynamic
+  GPS/tracker locations do not create misleading target trails.
+- Preserve dark/light Home Assistant themes and signal-color mode. Use a
+  yellow shield for the yellow level and **RED LEVEL** / **ЧЕРВОНИЙ РІВЕНЬ**
+  for the red level in the new appearance.
+- Bundle only the existing public artwork; no personal illustrations.
+- Add browser regression fixtures for all states, themes and compact layouts,
+  classic-layout compatibility, motion controls and nonblank radar rendering.
+- Keep provider polling, entities, services and backend behavior unchanged.
+
 ## 0.5.1
 
 - Share one 10-second NEPTUN polling coordinator across all configured

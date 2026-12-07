@@ -8,6 +8,32 @@ Thank you for testing Air Threat Monitor.
 - Do not use this integration as the only source of safety information.
 - Do not publish screenshots or diagnostics containing your exact coordinates.
 
+## Automated frontend checks
+
+Run `npm install`, `npx playwright install chromium firefox webkit`, then
+`npm run test:frontend`. Set `BROWSER=firefox` or `BROWSER=webkit` to select
+another engine. The test starts a loopback-only fixture server and uses
+synthetic demo data, public assets and mocked Home Assistant primitives.
+The classic comparison uses the `v0.5.1` tag (fetch tags when using a shallow
+clone). Images and results are written to ignored `test-results/`.
+
+Install Pillow, then run
+`python scripts/check_frontend_contrast.py test-results/chromium`
+to check screenshot-backed text contrast and overflow.
+
+`npm run preview` opens a local fixture server on port 8792 for all states.
+These tests do not replace physical kiosk or Companion App testing and do
+not claim that every device renders animations at a fixed frame rate.
+
+- [ ] Existing configurations still select Classic by default.
+- [ ] Live radar is selectable in the graphical editor and YAML.
+- [ ] All clear, yellow/red with targets, yellow/red without targets, loading,
+      unavailable, delayed and cached states remain readable in every theme.
+- [ ] Red uses RED LEVEL / ЧЕРВОНИЙ РІВЕНЬ; yellow uses a yellow shield.
+- [ ] Pause, reduced motion, offscreen state and background tabs stop motion.
+- [ ] Refresh retains the sweep phase; dynamic observers do not generate trails.
+- [ ] Private artwork and local environment details are absent from archives.
+
 ## Installation
 
 - [ ] Home Assistant starts without integration errors.

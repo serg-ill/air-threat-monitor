@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Air Threat Monitor 2.0 - local preview</title>
+<style>
+*{box-sizing:border-box;letter-spacing:0}body{margin:0;background:#090b0d;color:#eef0f2;font:14px Arial,sans-serif;padding:24px}header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:24px}h1{font-size:20px;margin:0 auto 0 0}label{display:flex;align-items:center;gap:8px;color:#c5ccd1}select{font:inherit;background:#20252a;color:#fff;border:1px solid #4a555e;border-radius:5px;padding:8px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:24px;max-width:1500px;margin:auto}section{min-width:0}h2{font-size:13px;color:#bac4cc;font-weight:normal;margin:0 0 10px}iframe{border:0;width:100%;display:block;height:360px;background:transparent}a{color:#9edcca}body.fixture{padding:0;background:transparent}ha-card{display:block}air-threat-radar-card{display:block}body.light{color:#20242a}
+</style>
+<header><h1>Air Threat Monitor 2.0 · локальне прев’ю</h1><label>Радар<select id="radar"><option value="phosphor">Живий</option><option value="classic">Класичний</option></select></label><label>Тема<select id="theme"><option value="dark">Темна HA</option><option value="signal">Сигнальна</option><option value="light">Світла HA</option></select></label><label>Висота<select id="density"><option value="standard">Стандартна</option><option value="compact">Компактна</option></select></label></header><main></main>
+<script>
+const cases={safe:'Безпечно',yellow:'Жовтий рівень · цілі поруч',red:'Червоний рівень · цілі поруч','yellow-empty':'Жовтий · цілей у радіусі немає','red-empty':'Червоний · цілей у радіусі немає',loading:'Завантаження',unavailable:'Дані недоступні',delayed:'Дані затримуються',cached:'Відновлення з кешу'};
+const params=new URLSearchParams(location.search);
+if(params.has('fixture')){
+ document.body.className='fixture';document.body.replaceChildren();
+ const theme=params.get('theme')||'dark';document.body.classList.toggle('light',theme==='light');
+ const variables=theme==='light'?{'--ha-card-background':'#f5f6f8','--card-background-color':'#f5f6f8','--primary-text-color':'#20252b','--secondary-text-color':'#4d5861','--secondary-background-color':'#e8edf0','--divider-color':'#c8d0d6'}:{'--ha-card-background':'#111315','--card-background-color':'#111315','--primary-text-color':'#f5f5f5','--secondary-text-color':'#bcc5ca','--secondary-background-color':'#181d21','--divider-color':'#394148'};
+ for(const[k,v]of Object.entries(variables))document.body.style.setProperty(k,v);
+ document.body.style.setProperty('--ha-card-border-radius','12px');
+ customElements.define('ha-card',class extends HTMLElement{connectedCallback(){this.style.display='block';}});
+ customElements.define('ha-icon',class extends HTMLElement{
+  static get observedAttributes(){return ['icon'];}
+  connectedCallback(){this.render();}attributeChangedCallback(){if(this.isConnected)this.render();}
+  render(){const s=this.shadowRoot||this.attachShadow({mode:'open'}),icon=this.getAttribute('icon');
+   const paths={'mdi:pause':'M14,19H18V5H14M6,19H10V5H6V19Z','mdi:play':'M8,5.14V19.14L19,12.14L8,5.14Z','mdi:shield-alert-outline':'M12,2L3,6V12C3,17.05 6.84,21.78 12,23C17.16,21.78 21,17.05 21,12V6L12,2M12,4.18L19,7.3V12C19,16.17 16,20.03 12,21.22C8,20.03 5,16.17 5,12V7.3L12,4.18M11,7H13V13H11V7M11,15H13V17H11V15Z','mdi:shield-check-outline':'M12,2L3,6V12C3,17.05 6.84,21.78 12,23C17.16,21.78 21,17.05 21,12V6L12,2M12,4.18L19,7.3V12C19,16.17 16,20.03 12,21.22C8,20.03 5,16.17 5,12V7.3L12,4.18M10.5,14.5L7,11L5.6,12.4L10.5,17.3L18.4,9.4L17,8L10.5,14.5Z'};
+   const d=paths[icon]||'M12,2A10,10 0 1,0 22,12A10,10 0 0,0 12,2M12,4A8,8 0 1,1 4,12A8,8 0 0,1 12,4M11,7V13L16.2,16.1L17,14.8L12.5,12.1V7Z';
+   s.innerHTML=`<style>:host{display:inline-block;width:var(--mdc-icon-size,24px);height:var(--mdc-icon-size,24px)}svg{display:block;fill:currentColor;width:100%;height:100%}</style><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+  }
+ });
+ (async()=>{
+  await import(params.get('baseline')==='1'?'/baseline.js':'/air_threat_monitor/assets/air-threat-radar-card.js');
+  const card=document.createElement('air-threat-radar-card');window.card=card;
+  card._refresh=async()=>{};card._discoverLocation=async()=>{};
+  const state=params.get('state')||'red';
+  card.setConfig({entry_id:'public-preview',data_mode:'live',position_mode:'configured',radar_style:params.get('radar')||'phosphor',card_style:theme==='signal'?'signal':'theme',card_density:params.get('density')||'standard'});
+  card._hass={language:params.get('lang')||'uk',themes:{darkMode:theme!=='light'},states:{},callWS:async()=>[]};
+  const data=card._demoSnapshot(state==='safe'?'demo_safe':state.startsWith('yellow')?'demo_warning':'demo_alert');
+  data.area='Тестовий район';data.demo=true;data.available=true;data.updated_at=new Date().toISOString();data.status_since=new Date(Date.now()-15000000).toISOString();
+  data.entity_ids={air_alert:'binary_sensor.demo_alert',nearest_threat:'sensor.demo_nearest',active_threats:'sensor.demo_targets'};
+  if(state.endsWith('empty')){data.targets=[];data.analytics={total:0};}
+  if(state==='unavailable'){data.available=false;data.updated_at=new Date(Date.now()-300000).toISOString();}
+  if(state==='delayed'){data.available=false;data.updated_at=new Date(Date.now()-20000).toISOString();}
+  if(state==='cached')card._snapshotFromCache=true;
+  card._snapshot=state==='loading'?undefined:data;card._errorCode=state==='loading'?'snapshot_waiting':undefined;
+  document.body.append(card);card._render();window.ready=true;
+  const resize=()=>parent.postMessage({type:'preview-height',id:params.get('id'),height:Math.ceil(card.getBoundingClientRect().height)+2},location.origin);
+  new ResizeObserver(resize).observe(card);resize();
+ })();
+}else{
+ const main=document.querySelector('main');
+ function render(){main.replaceChildren();for(const[state,title]of Object.entries(cases)){const section=document.createElement('section'),h=document.createElement('h2'),frame=document.createElement('iframe');h.textContent=title;frame.title=title;frame.id=state;frame.src=`/?fixture=1&id=${state}&state=${state}&theme=${document.querySelector('#theme').value}&radar=${document.querySelector('#radar').value}&density=${document.querySelector('#density').value}`;section.append(h,frame);main.append(section);}}
+ document.querySelectorAll('select').forEach(e=>e.onchange=render);window.addEventListener('message',e=>{if(e.origin!==location.origin||e.data.type!=='preview-height')return;const f=document.getElementById(e.data.id);if(f&&f.contentWindow===e.source)f.style.height=e.data.height+'px';});render();
+}
+</script></html>

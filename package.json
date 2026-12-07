@@ -1,0 +1,11 @@
+{
+  "name": "air-threat-monitor-browser-tests",
+  "private": true,
+  "scripts": {
+    "test:frontend": "node tests/frontend/check.cjs",
+    "preview": "node scripts/preview-card.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

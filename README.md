@@ -47,6 +47,37 @@ direction, and a north-up radar card.
 
 ## Card styles
 
+### Optional live radar (2.0)
+
+The card editor's **Radar appearance** selector offers **Classic** (the
+unchanged default) and **Live radar**. The live radar adds a phosphor sweep,
+beam-synchronized target highlights, nearest-target brackets and trails made
+only from positions observed while the card is open. It uses the existing
+public target artwork and supports both signal colors and Home Assistant
+light/dark themes, including compact density. Existing card configurations
+remain classic unless the new option is explicitly selected:
+
+```yaml
+radar_style: phosphor
+```
+
+No personal illustrations are bundled. Location, GPS/tracker, compass,
+target-list and More Info settings retain their existing behavior. Motion
+pauses outside the viewport, in background tabs and for reduced-motion
+preferences. Delayed/cached data does not animate as a live scan.
+Trails are limited to fixed locations: dynamic GPS/tracker positions retain
+live targets but do not create a false target trail from observer movement.
+
+The live layout has a full-width level banner, a centered radar, a pause
+control and nearest-target columns. Without targets in range it shows the
+standard status shield. The red state is labeled **RED LEVEL** /
+**ЧЕРВОНИЙ РІВЕНЬ**. Existing classic cards are not converted automatically.
+
+All-state previews use synthetic demo data and standard public artwork:
+[Dark theme](docs/images/live-radar-dark.png),
+[Signal colors](docs/images/live-radar-signal.png),
+[Light theme](docs/images/live-radar-light.png).
+
 | Signal colors | Alert signal | Theme-aware dark | Theme-aware light |
 |:---:|:---:|:---:|:---:|
 | ![Safe signal-color demo](docs/images/demo-safe-signal.png) | ![Alert signal-color demo](docs/images/demo-alert-signal.png) | ![Safe dark-theme demo](docs/images/demo-safe-theme-dark.png) | ![Safe light-theme demo](docs/images/demo-safe-theme-light.png) |

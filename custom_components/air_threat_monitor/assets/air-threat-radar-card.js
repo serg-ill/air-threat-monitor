@@ -4,7 +4,7 @@
 const CARD_TYPE = "air-threat-radar-card";
 const EDITOR_TYPE = "air-threat-radar-card-editor";
 const API_PREFIX = "air_threat_monitor";
-const ASSET_VERSION = "0.5.1";
+const ASSET_VERSION = "2.0.0";
 const SNAPSHOT_CACHE_PREFIX = `${API_PREFIX}:snapshot-cache:v1`;
 const SNAPSHOT_CACHE_MAX_AGE_MS = 30 * 60 * 1000;
 const DEGRADED_SNAPSHOT_GRACE_MS = 60 * 1000;
@@ -14,6 +14,7 @@ const VALID_POSITION_MODES = new Set(["configured", "device", "tracker", "auto"]
 const VALID_ORIENTATION_MODES = new Set(["north_up", "device_compass", "auto"]);
 const VALID_CARD_STYLES = new Set(["signal", "theme"]);
 const VALID_CARD_DENSITIES = new Set(["standard", "compact"]);
+const VALID_RADAR_STYLES = new Set(["classic", "phosphor"]);
 const VALID_ARTWORK_STYLES = new Set(["standard", "custom"]);
 
 function registerCardMetadata() {
@@ -48,6 +49,9 @@ const TEXT = {
     automaticTargetsHint: "До 5 цілей у радіусі. Якщо поруч немає — одна найближча.",
     showList: "Показувати список цілей",
     cardStyle: "Стиль картки",
+    radarStyle: "Вигляд радара",
+    classicRadar: "Класичний",
+    phosphorRadar: "Живий радар",
     signalStyle: "Сигнальні кольори",
     themeStyle: "За темою Home Assistant",
     cardDensity: "Висота картки",
@@ -90,6 +94,7 @@ const TEXT = {
     safe: "БЕЗПЕЧНО",
     warning: "ЖОВТИЙ РІВЕНЬ",
     alert: "ТРИВОГА",
+    redLevel: "ЧЕРВОНИЙ РІВЕНЬ",
     noTargets: "Цілей поруч немає",
     noActiveTargets: "Активних цілей немає",
     targetsLabel: "цілей",
@@ -129,6 +134,9 @@ const TEXT = {
     automaticTargetsHint: "Up to 5 targets within the radar radius. If none are nearby, show the nearest one.",
     showList: "Show target list",
     cardStyle: "Card style",
+    radarStyle: "Radar appearance",
+    classicRadar: "Classic",
+    phosphorRadar: "Live radar",
     signalStyle: "Signal colors",
     themeStyle: "Follow Home Assistant theme",
     cardDensity: "Card height",
@@ -171,6 +179,7 @@ const TEXT = {
     safe: "SAFE",
     warning: "YELLOW LEVEL",
     alert: "AIR ALERT",
+    redLevel: "RED LEVEL",
     noTargets: "No nearby targets",
     noActiveTargets: "No active targets",
     targetsLabel: "targets",
@@ -463,6 +472,10 @@ function normalizeConfig(config = {}) {
     throw new Error(`Unsupported card_density: ${cardDensity}`);
   }
   const requestedArtworkStyle = valueOr(config.artwork_style, "standard");
+  const radarStyle = valueOr(config.radar_style, "classic");
+  if (!VALID_RADAR_STYLES.has(radarStyle)) {
+    throw new Error(`Unsupported radar_style: ${radarStyle}`);
+  }
   const artworkStyle = VALID_ARTWORK_STYLES.has(requestedArtworkStyle)
     ? requestedArtworkStyle
     : "standard";
@@ -483,6 +496,7 @@ function normalizeConfig(config = {}) {
     orientation_mode: orientationMode,
     card_style: cardStyle,
     card_density: cardDensity,
+    radar_style: radarStyle,
     artwork_style: artworkStyle,
     safe_image: String(valueOr(config.safe_image, "")).trim(),
     danger_image: String(valueOr(config.danger_image, "")).trim(),
@@ -656,6 +670,10 @@ class AirThreatRadarCardEditor extends HTMLElement {
             <option value="standard" ${cardDensity === "standard" ? "selected" : ""}>${t.standardDensity}</option>
             <option value="compact" ${cardDensity === "compact" ? "selected" : ""}>${t.compactDensity}</option>
           </select></label>
+          <label>${t.radarStyle}<select id="radar-style">
+            <option value="classic" ${this._config.radar_style !== "phosphor" ? "selected" : ""}>${t.classicRadar}</option>
+            <option value="phosphor" ${this._config.radar_style === "phosphor" ? "selected" : ""}>${t.phosphorRadar}</option>
+          </select></label>
           <label>${t.radius}<select id="radius">
             ${[20, 50, 100].map((value) => `<option value="${value}" ${value === radius ? "selected" : ""}>${value} ${t.distanceUnit}</option>`).join("")}
           </select></label>
@@ -721,6 +739,9 @@ class AirThreatRadarCardEditor extends HTMLElement {
       });
     }
     const cardDensityElement = this.shadowRoot.querySelector("#card-density");
+    this.shadowRoot.querySelector("#radar-style")?.addEventListener("change", (event) => {
+      this._changed({ radar_style: event.target.value });
+    });
     if (cardDensityElement) {
       cardDensityElement.addEventListener("change", (event) => {
         this._changed({ card_density: event.target.value });
@@ -763,6 +784,7 @@ class AirThreatRadarCard extends HTMLElement {
       orientation_mode: "north_up",
       card_style: "signal",
       card_density: "standard",
+      radar_style: "classic",
       artwork_style: "standard",
       safe_image: "",
       danger_image: "",
@@ -1603,6 +1625,9 @@ class AirThreatRadarCard extends HTMLElement {
   }
 
   _renderRadar(targets, maxDistance, t) {
+    if (this._config.radar_style === "phosphor") {
+      return '<span class="phosphor-mount"></span>';
+    }
     const sweepDelay = -((Date.now() % 8000) / 1000);
     const marks = targets
       .filter((item) => item.distance_km <= maxDistance)
@@ -1686,8 +1711,35 @@ class AirThreatRadarCard extends HTMLElement {
     }
   }
 
+  async _mountPhosphor(targets, maxDistance, t, accent, paused) {
+    const generation = this._renderGeneration;
+    if (!this._phosphorModule) {
+      this._phosphorModule = import(new URL(`./phosphor-radar.js?v=${ASSET_VERSION}`, import.meta.url).href)
+        .catch((error) => { this._phosphorModule = null; throw error; });
+    }
+    try {
+      await this._phosphorModule;
+      if (generation !== this._renderGeneration) return;
+      const mount = this.shadowRoot.querySelector('.phosphor-mount');
+      if (!mount || this._config.radar_style !== 'phosphor') return;
+      if (!this._phosphor) this._phosphor = document.createElement('air-threat-phosphor-scope');
+      this._phosphor.update({targets, maxDistance, accent, paused: paused || Boolean(this._phosphorPaused),
+        trackPositions: !this._snapshot?.dynamic_position,
+        context: this._snapshotCacheKey(),
+        labels: [t.north, t.east, t.south, t.west],
+        unit: t.distanceUnit,
+      });
+      mount.replaceWith(this._phosphor);
+    } catch (error) {
+      const mount = this.shadowRoot.querySelector('.phosphor-mount');
+      if (mount) mount.textContent = t.cardError;
+      console.error('Live radar failed to load', error);
+    }
+  }
+
   _renderContent() {
     if (!this.shadowRoot) return;
+    this._renderGeneration = (this._renderGeneration || 0) + 1;
     const t = TEXT[language(this._hass)];
     const data = this._snapshot;
     const maxDistance = Number(valueOr(this._config.max_distance, 100));
@@ -1736,6 +1788,11 @@ class AirThreatRadarCard extends HTMLElement {
         : retry;
       this.shadowRoot.innerHTML = `<style>:host{display:block}ha-card{overflow:hidden;border-radius:var(--ha-card-border-radius,12px)}.message{min-height:100px;display:grid;place-items:center;padding:16px;text-align:center}.message>div{display:grid;justify-items:center;gap:10px;max-width:440px}.actions{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}.message button{min-height:36px;padding:0 13px;border:1px solid rgba(255,255,255,.18);border-radius:8px;background:rgba(255,255,255,.12);color:inherit;font-family:inherit;font-size:12px;font-weight:700;line-height:1;cursor:pointer}</style><ha-card><div class="message"><div><span>${escapeHtml(message)}</span>${automaticActions}</div></div></ha-card>`;
       const fixedButton = this.shadowRoot.querySelector("#location-fixed");
+      if (this._config.radar_style === 'phosphor') {
+        const panel = this.shadowRoot.querySelector('ha-card');
+        panel.style.background = 'var(--ha-card-background, var(--card-background-color, #111315))';
+        panel.style.color = 'var(--primary-text-color, #f5f5f5)';
+      }
       if (fixedButton) {
         fixedButton.addEventListener("click", (event) => {
           event.stopPropagation();
@@ -1781,6 +1838,7 @@ class AirThreatRadarCard extends HTMLElement {
     }
 
     const themeStyle = this._config.card_style === "theme";
+    const phosphorStyle = this._config.radar_style === "phosphor";
     const compactDensity = this._config.card_density === "compact";
     const lightTheme = Boolean(
       themeStyle
@@ -2072,6 +2130,112 @@ class AirThreatRadarCard extends HTMLElement {
         ${this._config.show_target_list !== false && rows ? `<div class="list more-info-zone" role="button" tabindex="0">${rows}</div>` : ""}
         <div class="footer"><div class="${analyticsClass} more-info-zone" role="button" tabindex="0">${metrics}</div><span class="credit">${cacheState}<span>${t.informational} · </span><a class="source" href="https://neptun.in.ua/" target="_blank" rel="noreferrer">NEPTUN</a></span></div>
       </ha-card>`;
+    if (phosphorStyle) {
+      const panel = this.shadowRoot.querySelector('ha-card');
+      panel.classList.add('radar-phosphor');
+      if (warning) {
+        const colorFilter = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        colorFilter.setAttribute('width', '0');
+        colorFilter.setAttribute('height', '0');
+        colorFilter.setAttribute('aria-hidden', 'true');
+        colorFilter.style.position = 'absolute';
+        // Lift red into yellow without tinting the silver frame or white symbol.
+        colorFilter.innerHTML = '<defs><filter id="phosphor-yellow-shield" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 0 0 0 0  .9 .1 0 0 0  0 0 1 0 0  0 0 0 1 0"/></filter></defs>';
+        this.shadowRoot.append(colorFilter);
+      }
+      const banner = document.createElement('div');
+      banner.className = 'phosphor-banner more-info-zone';
+      banner.setAttribute('role', 'button');banner.tabIndex = 0;
+      const heading = this.shadowRoot.querySelector('h2');
+      if (data.alert_active && !warning) heading.textContent = t.redLevel;
+      const shield = document.createElement('ha-icon');
+      shield.setAttribute('icon', data.alert_active ? 'mdi:shield-alert-outline' : 'mdi:shield-check-outline');
+      const title = document.createElement('div');title.className = 'phosphor-title';title.append(shield, heading);
+      const duration = document.createElement('span');duration.className = 'phosphor-duration';duration.textContent = statusDuration;
+      banner.append(title, duration);panel.prepend(banner);
+      const demoBadge = panel.querySelector('.demo-badge');
+      if (demoBadge) panel.querySelector('.credit').prepend(demoBadge);
+      if (showRadar) {
+        const pause = document.createElement('button');pause.className = 'phosphor-pause';
+        const icon = document.createElement('ha-icon');pause.append(icon);
+        const buttonState = () => {
+          const label = lang === 'uk' ? this._phosphorPaused ? 'Увімкнути сканування' : 'Призупинити сканування' : this._phosphorPaused ? 'Resume scanning' : 'Pause scanning';
+          pause.title = label;pause.setAttribute('aria-label', label);pause.setAttribute('aria-pressed', String(Boolean(this._phosphorPaused)));
+          icon.setAttribute('icon', this._phosphorPaused ? 'mdi:play' : 'mdi:pause');
+        };
+        buttonState();pause.addEventListener('click', () => {
+          this._phosphorPaused = !this._phosphorPaused;buttonState();
+          if (this._phosphor) this._phosphor.update({...this._phosphor._data, paused: this._phosphorPaused || delayedData || this._snapshotFromCache});
+        });
+        panel.querySelector('.top').append(pause);
+      }
+      this.shadowRoot.querySelectorAll('.row').forEach((row, index) => {
+        const target = visible[index];
+        row.querySelector('.target-copy').textContent = target.locality || target.region || targetDisplayTitle(target, t);
+        row.classList.toggle('nearest', target === nearest);
+      });
+      const polish = document.createElement('style');
+      polish.textContent = `
+        :host{container-type:inline-size}
+        .radar-phosphor{${themeStyle ? '' : warning ? 'background:#ffda56;color:#17130a' : data.alert_active ? 'background:linear-gradient(135deg,#3f0303,#8b111b);color:#fff' : 'background:linear-gradient(135deg,#154f24,#21642b);color:#fff'}}
+        ha-card.radar-phosphor .top{position:relative;display:flex;flex-direction:column;align-items:stretch;min-height:0;padding:12px 16px 4px;gap:4px}
+        ha-card.radar-phosphor .visual{width:244px;height:244px;max-width:100%;align-self:center;justify-self:center}
+        ha-card.radar-phosphor .status-image{max-width:210px;max-height:210px}
+        ha-card.radar-phosphor .warning-image{filter:url(#phosphor-yellow-shield) drop-shadow(0 2px 4px rgba(0,0,0,.34))}
+        .phosphor-banner{box-sizing:border-box;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;background:${warning ? '#ffd44f' : data.alert_active ? '#ce2335' : '#18592a'};color:${warning ? '#17130a' : '#fff'}}
+        .phosphor-title{display:flex;align-items:center;gap:8px;min-width:0}
+        .phosphor-title ha-icon{display:flex;align-items:center;flex:0 0 22px;--mdc-icon-size:22px;width:22px;height:22px}
+        ha-card.radar-phosphor h2{font-size:20px;line-height:1.15;color:inherit;text-shadow:none;overflow-wrap:anywhere}
+        .phosphor-duration{font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+        ha-card.radar-phosphor .area{display:flex;justify-content:flex-start;align-items:center;margin:0;padding-right:${showRadar ? '38px' : '0'};gap:8px;font-size:11px;line-height:1.25}
+        .phosphor-pause{position:absolute;right:12px;top:7px;width:32px;height:32px;display:grid;place-items:center;border:1px solid ${dividerColor};border-radius:5px;background:${themeStyle ? lightTheme ? '#e8edf0' : '#0b1710' : warning ? '#ffe788' : '#260909'};color:${themeStyle ? lightTheme ? '#20252b' : '#cae5d1' : warning ? '#17130a' : '#fff'};cursor:pointer}
+        .phosphor-pause ha-icon{--mdc-icon-size:16px;width:16px;height:16px}
+        .phosphor-pause:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+        ha-card.radar-phosphor .area .place-full{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis}
+        ha-card.radar-phosphor .area .place-compact{display:none}
+        ha-card.radar-phosphor .chips{display:none;margin:0}
+        ha-card.radar-phosphor .chips:has(.compass-enable){display:flex;margin-top:6px}
+        ha-card.radar-phosphor .chip.duration,ha-card.radar-phosphor .nearest-chip{display:none}
+        ha-card.radar-phosphor .list{display:grid;grid-template-columns:repeat(${Math.max(1,Math.min(3,visible.length))},minmax(0,1fr));gap:12px;padding:0 14px 10px;border:0;background:none}
+        ha-card.radar-phosphor .row{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:8px;min-height:0;min-width:0;padding:10px 0 0;border:0;border-top:1px solid ${dividerColor};font-size:11px}
+        ha-card.radar-phosphor .row img{display:none}
+        ha-card.radar-phosphor .row .target-copy{max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        ha-card.radar-phosphor .row>b{font-size:17px;font-weight:600;white-space:nowrap}
+        ha-card.radar-phosphor .row.nearest{color:${themeStyle ? lightTheme ? '#8a3900' : '#ffdb6e' : 'inherit'}}
+        ha-card.radar-phosphor .demo-badge{position:static;display:inline-block;margin-right:5px;font-size:8px;padding:2px 4px;box-shadow:none}
+        .radar-phosphor .area,.radar-phosphor .target-copy span{color:${themeStyle ? mutedColor : 'inherit'};opacity:1}
+        .radar-phosphor .credit,.radar-phosphor .analytics{opacity:1}
+        .radar-phosphor .credit{font-size:9px}
+        .radar-phosphor .analytics b{color:inherit}
+        .radar-phosphor .chip{box-shadow:none;text-shadow:none}
+        .radar-phosphor .chip.duration{flex:0 1 auto;white-space:normal;line-height:1.35;padding-top:4px;padding-bottom:4px}
+        .radar-phosphor .place-compact{overflow:hidden;text-overflow:ellipsis}
+        .radar-phosphor .status-marker{display:none}
+        .radar-phosphor .cache-state{color:inherit;font-size:10px}
+        .radar-phosphor .more-info-zone:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+        ha-card.radar-phosphor.density-compact .top{padding:8px 12px 2px}
+        ha-card.radar-phosphor.density-compact .visual{width:196px;height:196px}
+        ha-card.radar-phosphor.density-compact .status-image{max-width:172px;max-height:172px}
+        ha-card.radar-phosphor.density-compact h2{font-size:18px}
+        ha-card.radar-phosphor.density-compact .row>b{font-size:15px}
+        ha-card.radar-phosphor.density-compact .credit{font-size:9px}
+        ha-card.radar-phosphor.density-compact .analytics,ha-card.radar-phosphor.density-compact .analytics.compact,ha-card.radar-phosphor.density-compact .analytics.dense{font-size:9px}
+        @container(max-width:390px){
+          ha-card.radar-phosphor .visual{width:228px;height:228px}
+          ha-card.radar-phosphor.density-compact .visual{width:184px;height:184px}
+          ha-card.radar-phosphor h2,ha-card.radar-phosphor.density-compact h2{font-size:16px}
+          .phosphor-banner{padding:10px;gap:8px}.phosphor-title{gap:6px}.phosphor-duration{font-size:10px}
+          .radar-phosphor .area{font-size:11px}
+          .radar-phosphor .footer{grid-template-columns:minmax(0,1fr);gap:3px;padding:6px 10px}
+          .radar-phosphor .credit{font-size:9px;text-align:right}
+          .radar-phosphor .credit>span{display:inline}
+          .radar-phosphor .analytics,.radar-phosphor .analytics.compact,.radar-phosphor .analytics.dense{font-size:9px;flex-wrap:wrap;justify-content:flex-start;gap:6px}
+          .radar-phosphor .analytics b{font-size:10px}
+        }
+      `;
+      this.shadowRoot.append(polish);
+      if (showRadar) this._mountPhosphor(nearby, maxDistance, t, warning ? '#ffd44f' : '#ff5965', delayedData || this._snapshotFromCache);
+    }
     const compassButton = this.shadowRoot.querySelector(".compass-enable");
     if (compassButton) {
       compassButton.addEventListener("click", (event) => {
@@ -2080,6 +2244,7 @@ class AirThreatRadarCard extends HTMLElement {
       });
     }
     this._bindMoreInfo(".status-copy", entityIds.air_alert);
+    if (phosphorStyle) this._bindMoreInfo('.phosphor-banner', entityIds.air_alert);
     this._bindMoreInfo(".nearest-chip, .visual", entityIds.nearest_threat);
     this._bindMoreInfo(".list, .analytics", entityIds.active_threats);
   }

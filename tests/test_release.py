@@ -10,6 +10,23 @@ ROOT = Path(__file__).resolve().parents[1]
 INTEGRATION = ROOT / "custom_components" / "air_threat_monitor"
 
 
+def test_phosphor_radar_is_opt_in_and_public_only() -> None:
+    card = (INTEGRATION / "assets" / "air-threat-radar-card.js").read_text()
+    radar = (INTEGRATION / "assets" / "phosphor-radar.js").read_text()
+    allowlist = json.loads((ROOT / "scripts" / "release-files.json").read_text())
+    assert 'radar_style: "classic"' in card
+    assert 'new Set(["classic", "phosphor"])' in card
+    assert 'id="radar-style"' in card
+    assert "assets/phosphor-radar.js" in allowlist["integration"]
+    assert "IntersectionObserver" in radar
+    assert "prefers-reduced-motion" in radar
+    assert "this._sweep.pause()" in radar
+    assert "requestAnimationFrame" not in radar
+    for forbidden in ("air-threat-private", "poltavskii", "192.168."):
+        assert forbidden not in card
+        assert forbidden not in radar
+
+
 def test_release_versions_match() -> None:
     manifest = json.loads(
         (INTEGRATION / "manifest.json").read_text(encoding="utf-8")

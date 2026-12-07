@@ -17,7 +17,7 @@ const out=path.join(__dirname,'../../test-results',engine);fs.mkdirSync(out,{rec
    await page.evaluate(async()=>{await Promise.all([...card.shadowRoot.querySelectorAll('img')].map(i=>i.decode().catch(()=>{})));});
    await page.waitForTimeout(50);
    await page.evaluate(()=>{for(const a of card.shadowRoot.getAnimations({subtree:true})){a.pause();a.currentTime=1600;}});
-   const geometry=await page.evaluate(()=>({height:card.getBoundingClientRect().height,pageOverflow:document.documentElement.scrollWidth>innerWidth,brokenImages:[...card.shadowRoot.querySelectorAll('img')].filter(i=>!i.complete||!i.naturalWidth).map(i=>i.src),radar:!!card._phosphor?.isConnected}));
+   const geometry=await page.evaluate(()=>({height:card.getBoundingClientRect().height,pageOverflow:document.documentElement.scrollWidth>innerWidth,brokenImages:[...card.shadowRoot.querySelectorAll('img')].filter(i=>!i.complete||!i.naturalWidth).map(i=>i.src),radar:!!card._phosphor?.isConnected,statusImageBox:card.shadowRoot.querySelector('.status-image')?.getBoundingClientRect().toJSON()}));
    assert.equal(geometry.pageOverflow,false,`${state} ${width}: page overflow`);
    assert.equal(geometry.brokenImages.length,0);
    if(geometry.radar)assert.ok(await page.evaluate(()=>{const c=card._phosphor._canvas;return c.getContext('2d').getImageData(0,0,c.width,c.height).data.filter((v,i)=>i%4===3&&v>0).length>20000;}),'Radar canvas is blank');
@@ -25,7 +25,13 @@ const out=path.join(__dirname,'../../test-results',engine);fs.mkdirSync(out,{rec
    if(state==='yellow-empty')assert.ok(await page.locator('feColorMatrix').count());
    const texts=await page.evaluate(()=>[...card.shadowRoot.querySelectorAll('*')].filter(e=>!['STYLE','HA-ICON'].includes(e.tagName)&&!e.children.length&&e.textContent.trim()&&e.getClientRects().length&&getComputedStyle(e).display!=='none').map(e=>{
     const s=getComputedStyle(e),r=document.createRange();r.selectNodeContents(e);const b=r.getBoundingClientRect();
-    e.dataset.auditText='1';return{selector:e.className||e.tagName,text:e.textContent,color:s.color,fontSize:parseFloat(s.fontSize),fontWeight:parseInt(s.fontWeight)||400,textBox:{x:b.x,y:b.y,width:b.width,height:b.height},overflow:e.scrollWidth>e.clientWidth+1};
+    // Inline elements have no client box in Firefox; use their rendered text bounds.
+    let overflow=(e.clientWidth>0&&e.scrollWidth>e.clientWidth+1)||b.left < -1||b.right > innerWidth+1;
+    for(let parent=e.parentElement;parent;parent=parent.parentElement){
+     const ps=getComputedStyle(parent),pb=parent.getBoundingClientRect();
+     if(['hidden','clip','auto','scroll'].includes(ps.overflowX)&&(b.left<pb.left-1||b.right>pb.right+1))overflow=true;
+    }
+    e.dataset.auditText='1';return{selector:e.className||e.tagName,text:e.textContent,color:s.color,fontSize:parseFloat(s.fontSize),fontWeight:parseInt(s.fontWeight)||400,textBox:{x:b.x,y:b.y,width:b.width,height:b.height},overflow};
    }));
    const id=`${state}-${width}-${theme}`;await page.screenshot({path:path.join(out,id+'.png')});
    await page.evaluate(()=>{for(const e of card.shadowRoot.querySelectorAll('[data-audit-text]')){e.style.color='transparent';e.style.textShadow='none';}});
